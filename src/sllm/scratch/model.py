@@ -254,7 +254,7 @@ def save_checkpoint(
 def load_checkpoint(
     path: str | Path, device: str | torch.device = "cpu"
 ) -> tuple[GPT, ScratchTokenizer, dict]:
-    payload = torch.load(path, map_location="cpu", weights_only=False)
+    payload = torch.load(path, map_location="cpu", weights_only=True)
     if payload.get("format") != "sllm-scratch-v1":
         raise ValueError(f"Not a scratch-model checkpoint: {path}")
     config = GPTConfig(**payload["config"])

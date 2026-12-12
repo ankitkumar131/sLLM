@@ -1,4 +1,4 @@
-"""Prepare two *already reviewed and split* local frontend trees, using disk for staging."""
+"""Prepare two reviewed, pre-split local code trees, using disk for staging."""
 
 from __future__ import annotations
 
@@ -15,20 +15,21 @@ from typing import TextIO
 import numpy as np
 
 from sllm.scratch.data import DEFAULT_EXCLUDES
-from sllm.scratch.tokenizer import ByteBPETokenizer
+from sllm.scratch.tokenizer import ByteBPETokenizer, load_tokenizer
 
 EXTENSIONS = {".html", ".htm", ".css", ".scss", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx"}
+CODE_EXTENSIONS = EXTENSIONS | {".py", ".pyi", ".sql"}
 EXCLUDES = DEFAULT_EXCLUDES | {"vendor", "generated", "out", "storybook-static"}
 FILE_LIMIT = 128 * 1024
 FIT_LIMIT = 4 * 1024 * 1024
 
 
-def _documents(root: Path) -> Iterator[tuple[str, str]]:
+def _documents(root: Path, extensions: set[str]) -> Iterator[tuple[str, str]]:
     for parent, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d.lower() not in EXCLUDES)
         for name in sorted(files):
             path = Path(parent) / name
-            if name.startswith(".") or path.suffix.lower() not in EXTENSIONS:
+            if name.startswith(".") or path.suffix.lower() not in extensions:
                 continue
             if any(tag in name.lower() for tag in (".min.", ".bundle.", ".generated.")):
                 continue
@@ -90,7 +91,22 @@ def prepare_frontend(
     out_dir: str | Path,
     vocab_size: int = 4096,
 ) -> dict:
-    """Build a compatible uint16 corpus. Exact duplicates favor validation."""
+    """Keep the original frontend-only extension policy."""
+    return prepare_code(train_dir, val_dir, out_dir, vocab_size, extensions=EXTENSIONS)
+
+
+def prepare_code(
+    train_dir: str | Path,
+    val_dir: str | Path,
+    out_dir: str | Path,
+    vocab_size: int = 4096,
+    *,
+    tokenizer_path: str | Path | None = None,
+    extensions: set[str] | None = None,
+) -> dict:
+    """Train byte BPE or reuse one frozen local vocabulary across domain slices."""
+    if extensions is None:
+        extensions = CODE_EXTENSIONS
     train, val, out = (Path(p).resolve() for p in (train_dir, val_dir, out_dir))
     if not train.is_dir() or not val.is_dir():
         raise ValueError("Train and validation directories must both exist")
@@ -113,7 +129,7 @@ def prepare_frontend(
             )
             for split, root in (("val", val), ("train", train)):
                 count = 0
-                for name, text in _documents(root):
+                for name, text in _documents(root, extensions):
                     digest = hashlib.sha256(text.encode("utf-8")).digest()
                     row = db.execute(
                         "INSERT OR IGNORE INTO docs VALUES (?, ?, ?, ?)",
@@ -128,7 +144,12 @@ def prepare_frontend(
 
             # tokenizers can consume its iterator on another thread. Only the
             # bounded sample crosses that boundary, not the SQLite cursor.
-            tokenizer = ByteBPETokenizer.train(list(_fit_sample(db)), vocab_size)
+            if tokenizer_path is not None:
+                tokenizer = load_tokenizer(tokenizer_path)
+                if not isinstance(tokenizer, ByteBPETokenizer):
+                    raise ValueError("Expected a scratch byte-BPE tokenizer")
+            else:
+                tokenizer = ByteBPETokenizer.train(list(_fit_sample(db)), vocab_size)
             meta["vocab_size"] = tokenizer.vocab_size
             (stage / "tokenizer.json").write_text(
                 json.dumps(tokenizer.to_dict()), encoding="utf-8"

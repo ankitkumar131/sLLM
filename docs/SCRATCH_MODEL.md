@@ -6,6 +6,8 @@ a from-zero byte-BPE vocabulary, laptop calibration, training budgets, evaluatio
 and an A2A design. The examples and token rates below describe the default
 **character** path, not BPE throughput.
 
+For sequential specialists with a **single live model**, see [the swap runbook](SPECIALISTS.md). It shows how to fit or freeze one byte BPE with `scratch prepare-code`, start a new domain run with `scratch train --init-from` and measure fresh-process inference with `python -m sllm.swap`.
+
 This track owns the model end to end:
 
 - tokenizer trained on your corpus (character-level by default or byte BPE for frontend)

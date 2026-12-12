@@ -13,18 +13,8 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from sllm.scratch.model import GPT, generate, profile_config
+from sllm.scratch.resources import peak_mib
 from sllm.scratch.train import train_step
-
-
-def peak_mib() -> float:
-    if sys.platform == "win32":
-        import psutil
-
-        return psutil.Process().memory_info().peak_wset / 2**20
-    import resource
-
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return peak / (2**20 if sys.platform == "darwin" else 1024)
 
 
 def benchmark_train(model: GPT, batch: int, steps: int, target: int) -> None:

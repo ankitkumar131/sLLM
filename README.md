@@ -6,6 +6,13 @@ It includes a local CPU benchmark, a tiny HTML overfit test, a pre-split byte-BP
 pipeline and a 5.85M-parameter training budget. Frontend evaluation and A2A
 serving are proposed release steps, not claims of a trained assistant.
 
+**One coding specialist at a time?** See the [swap runbook and cost comparison](docs/SPECIALISTS.md).
+After the lean setup, `python -m sllm.swap demo --train` trains and runs two
+independent 1.35M-parameter toy models in fresh CPU processes. Only the validated
+JSON handoff crosses steps. This tests the one-model limit, **not coding ability**.
+`bench`, `score` and `export` also work with your own scratch checkpoints. Optional
+OpenVINO and A2A fixture dependencies are in [requirements-swap.txt](requirements-swap.txt).
+
 A complete, self-contained project for running a coding assistant on **your**
 laptop, with four working pipelines:
 
@@ -181,7 +188,8 @@ Use `--force` to re-embed everything (required if you change `embed_model`).
 | `eval [--generation]` | Retrieval metrics and answer samples |
 | `scratch prepare --path P [--hf-dataset D]` | Build character tokenizer + token bins |
 | `scratch prepare-frontend --train-dir A --val-dir B` | Fit byte BPE on pre-split local frontend code; stream deduplicated bins to `data/scratch/frontend` |
-| `scratch train [--profile small] [--max-steps N]` | Pretrain from random weights |
+| `scratch prepare-code --train-dir A --val-dir B --out C [--tokenizer T]` | Stage approved web, Python and SQL code with new or frozen byte BPE |
+| `scratch train [--profile small] [--max-steps N]` | Pretrain from random weights; optionally `--init-from` your own base for a new training schedule |
 | `scratch sft --base models\scratch-base.pt` | Own SFT loop on chat JSONL |
 | `scratch chat [--model P] [--collection C]` | Chat with your own checkpoint |
 | `scratch sample "prompt"` | One-shot completion |

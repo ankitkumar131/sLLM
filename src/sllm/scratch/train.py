@@ -146,7 +146,17 @@ def train_scratch(
     resume: str | Path | None = None,
     sample_every: int = 0,
     sample_prompt: str = "def ",
+    init_from: str | Path | None = None,
 ) -> dict:
+    if init_from and resume:
+        raise ValueError("Choose one of init_from and resume")
+    if init_from:
+        target = Path(out_path)
+        outputs = [target] + [
+            target.with_name(f"{target.stem}-{tag}.pt") for tag in ("best", "latest")
+        ]
+        if Path(init_from).resolve() in {p.resolve() for p in outputs}:
+            raise ValueError("Use a new output stem; do not overwrite the scratch base")
     data_path = Path(data_dir)
     meta = json.loads((data_path / "meta.json").read_text(encoding="utf-8"))
     corpus_tokenizer = load_tokenizer(
@@ -164,8 +174,9 @@ def train_scratch(
     np.random.seed(seed)
     device_obj = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
-    if resume:
-        model, checkpoint_tokenizer, payload = load_checkpoint(resume, device=device_obj)
+    origin = init_from or resume
+    if origin:
+        model, checkpoint_tokenizer, payload = load_checkpoint(origin, device=device_obj)
         if checkpoint_tokenizer.to_dict() != corpus_tokenizer.to_dict():
             raise ValueError(
                 f"Checkpoint tokenizer does not match {data_path / 'tokenizer.json'}. "
@@ -173,8 +184,15 @@ def train_scratch(
             )
         tokenizer = checkpoint_tokenizer
         config = model.config
-        start_step = int(payload.get("step", 0))
-        print(f"Resumed {resume} at step {start_step}")
+        if init_from:
+            if payload.get("stage") != "pretrain":
+                raise ValueError("--init-from expects your own scratch pretraining checkpoint")
+            start_step = 0
+            del payload  # New optimizer, LR schedule, counters and validation baseline.
+            print(f"Initialized from {init_from}; starting a new pretraining run")
+        else:
+            start_step = int(payload.get("step", 0))
+            print(f"Resumed {resume} at step {start_step}")
     else:
         config = profile_config(profile, tokenizer.vocab_size, block_size)
         overrides = {

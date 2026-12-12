@@ -6,6 +6,8 @@ Start with one measurable skill: given a short prefix in one design system, sugg
 
 **Status in this checkout:** Phase 0, CPU calibration, local byte-BPE preparation, pretraining, sampling and optional supervised training on *your own* checkpoint are runnable. The larger runs, near-duplicate audit, frontend task suite, fill-in-the-middle (FIM) training and A2A service below are a plan, not trained weights, benchmark scores or a running endpoint. No Ollama, pretrained generator, learned embedder, teacher model or external model download is needed.
 
+For the **one-model-at-a-time** variant, see [the specialist runbook](SPECIALISTS.md). It adds a two-worker isolation demo, paired prefix scoring, branching from your own scratch checkpoint, measured OpenVINO deployment trials and a restricted A2A fixture. The fixture doesn't serve general frontend completions.
+
 ## 1. The limits are different for training and inference
 
 ### Training budget

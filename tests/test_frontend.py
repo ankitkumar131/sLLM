@@ -13,7 +13,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sllm.scratch.frontend import prepare_frontend
+from sllm.scratch.frontend import prepare_code, prepare_frontend
 from sllm.scratch.model import load_checkpoint
 from sllm.scratch.tokenizer import BPE_SPECIALS, ByteBPETokenizer, load_tokenizer
 from sllm.scratch.train import train_scratch
@@ -64,6 +64,43 @@ class FrontendTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No train documents"):
             prepare_frontend(self.train, self.val, self.out)
         self.assertFalse((self.out / "meta.json").exists())
+
+    def test_domain_initialization_keeps_weights_and_resets_optimizer(self):
+        self.addCleanup(torch.set_num_threads, torch.get_num_threads())
+        prepare_frontend(self.train, self.val, self.out)
+        base = self.root / "base.pt"
+        options = {
+            "block_size": 32, "batch_size": 1, "grad_accum": 1, "eval_iters": 1,
+            "threads": 1, "device": "cpu",
+        }
+        train_scratch(self.out, base, n_layer=1, n_head=2, n_embd=16, max_steps=2, **options)
+        sql = self.root / "sql"
+        sql.mkdir()
+        (sql / "q.sql").write_text("SELECT n FROM counts;\n" * 20)
+        (sql / "check.py").write_text("def check(n): return n > 0\n" * 20)
+        domain = self.root / "domain"
+        meta = prepare_code(sql, self.val, domain, tokenizer_path=self.out / "tokenizer.json")
+        self.assertEqual(meta["train_files"], 2)
+        self.assertEqual(
+            (domain / "tokenizer.json").read_bytes(), (self.out / "tokenizer.json").read_bytes()
+        )
+        fork = self.root / "fork.pt"
+        # A zero LR lets us distinguish reuse of the exact base parameters from random init.
+        result = train_scratch(domain, fork, init_from=base, max_steps=1, lr=0, **options)
+        self.assertEqual(result["tokens"], 32)
+        old = torch.load(base, weights_only=True)
+        new = torch.load(fork, weights_only=True)
+        self.assertEqual(new["step"], 1)
+        self.assertEqual(old["step"], 2)
+        torch.testing.assert_close(old["model_state"], new["model_state"], rtol=0, atol=0)
+        self.assertEqual({v["step"].item() for v in new["extra"]["optimizer"]["state"].values()}, {1})
+        with self.assertRaisesRegex(ValueError, "overwrite"):
+            train_scratch(domain, base, init_from=base, **options)
+        with self.assertRaisesRegex(ValueError, "Choose one"):
+            train_scratch(domain, fork, resume=base, init_from=base, **options)
+        prepare_code(sql, self.val, domain, vocab_size=260)
+        with self.assertRaisesRegex(ValueError, "tokenizer does not match"):
+            train_scratch(domain, fork, init_from=base, **options)
 
     def test_cpu_pretrain_and_resume(self):
         self.addCleanup(torch.set_num_threads, torch.get_num_threads())

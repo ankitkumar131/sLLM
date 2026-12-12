@@ -185,7 +185,21 @@ def build_parser() -> argparse.ArgumentParser:
     sf.add_argument("--vocab-size", type=int, default=4096)
     sf.set_defaults(func=cmd_scratch_prepare_frontend)
 
-    st = scratch_sub.add_parser("train", help="Pretrain from random weights")
+    sd = scratch_sub.add_parser(
+        "prepare-code", help="Prepare reviewed web, Python and SQL trees with new or frozen BPE"
+    )
+    _add_common(sd, suppress=True)
+    sd.add_argument("--train-dir", required=True)
+    sd.add_argument("--val-dir", required=True)
+    sd.add_argument("--out", required=True)
+    vocab = sd.add_mutually_exclusive_group()
+    vocab.add_argument("--vocab-size", type=int, default=4096)
+    vocab.add_argument("--tokenizer", help="Reuse your base corpus tokenizer.json unchanged")
+    sd.set_defaults(func=cmd_scratch_prepare_frontend)
+
+    st = scratch_sub.add_parser(
+        "train", help="Pretrain from random weights or continue your own scratch model"
+    )
     _add_common(st, suppress=True)
     st.add_argument("--data-dir", default=None)
     st.add_argument("--out", default=None)
@@ -208,7 +222,11 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--threads", type=int, default=6)
     st.add_argument("--device", default=None)
     st.add_argument("--seed", type=int, default=1337)
-    st.add_argument("--resume", default=None)
+    checkpoint = st.add_mutually_exclusive_group()
+    checkpoint.add_argument("--resume", help="Resume a run with its optimizer and schedule")
+    checkpoint.add_argument(
+        "--init-from", help="Start a fresh schedule from your own scratch pretraining weights"
+    )
     st.add_argument("--sample-every", type=int, default=0)
     st.add_argument("--sample-prompt", default="def ")
     st.set_defaults(func=cmd_scratch_train)
@@ -653,10 +671,19 @@ def cmd_scratch_prepare(cfg: dict, args) -> int:
 
 
 def cmd_scratch_prepare_frontend(cfg: dict, args) -> int:
-    from sllm.scratch.frontend import prepare_frontend
+    from sllm.scratch.frontend import prepare_code, prepare_frontend
 
     out = resolve_path(cfg, args.out)
-    meta = prepare_frontend(args.train_dir, args.val_dir, out, args.vocab_size)
+    if args.scratch_command == "prepare-code":
+        meta = prepare_code(
+            args.train_dir,
+            args.val_dir,
+            out,
+            args.vocab_size,
+            tokenizer_path=resolve_path(cfg, args.tokenizer) if args.tokenizer else None,
+        )
+    else:
+        meta = prepare_frontend(args.train_dir, args.val_dir, out, args.vocab_size)
     print(
         f"Byte BPE: {meta['vocab_size']:,} tokens | "
         f"train: {meta['train_tokens']:,} | val: {meta['val_tokens']:,} | "
@@ -680,6 +707,8 @@ def cmd_scratch_train(cfg: dict, args) -> int:
             f"  sllm scratch prepare --path <code or docs>"
         )
         return 1
+    if args.init_from and not args.out:
+        raise ValueError("With --init-from, provide a new --out for the domain checkpoint")
     out = (
         resolve_path(cfg, args.out)
         if args.out
@@ -707,7 +736,8 @@ def cmd_scratch_train(cfg: dict, args) -> int:
         threads=args.threads,
         device=args.device,
         seed=args.seed,
-        resume=args.resume,
+        resume=resolve_path(cfg, args.resume) if args.resume else None,
+        init_from=resolve_path(cfg, args.init_from) if args.init_from else None,
         sample_every=args.sample_every,
         sample_prompt=args.sample_prompt,
     )
