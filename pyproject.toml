@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sllm"
+version = "0.1.0"
+description = "A small-LLM coding assistant with RAG and LoRA fine-tuning pipelines, tuned for an 8 GB CPU-only laptop."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "PyYAML>=6.0",
+    "sentence-transformers>=3.0",
+    "ollama>=0.4",
+    "rich>=13.7",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+scratch = [
+    "torch>=2.6",
+]
+train = [
+    "transformers>=4.45",
+    "peft>=0.13",
+    "datasets>=3.0",
+    "accelerate>=1.0",
+    "safetensors>=0.4",
+    "gguf>=0.10",
+]
+
+[project.scripts]
+sllm = "sllm.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

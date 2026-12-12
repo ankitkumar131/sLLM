@@ -1,0 +1,2 @@
+# Fine-tuning toolchain (LoRA / merge / GGUF export). Core deps are included.
+-e .[train]

@@ -1,0 +1,11 @@
+{
+  "sources": [
+    "D:\\sLLM\\data\\datasets\\seed_examples.jsonl"
+  ],
+  "kept": 10,
+  "train": 10,
+  "val": 0,
+  "dropped": 0,
+  "train_file": "D:\\sLLM\\data\\datasets\\train.jsonl",
+  "val_file": "D:\\sLLM\\data\\datasets\\val.jsonl"
+}

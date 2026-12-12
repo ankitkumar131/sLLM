@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Generated artifacts
+data/index/
+data/scratch/
+data/datasets/*.jsonl
+!data/datasets/seed_examples.jsonl
+!data/datasets/README.md
+models/
+outputs/
+*.gguf
+
+# Local overrides
+config.local.yaml
+.env

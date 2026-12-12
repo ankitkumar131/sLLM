@@ -1,0 +1,8 @@
+{"question": "How are tasks persisted to disk?", "files": ["tasklite/storage.py"]}
+{"question": "Where is the Task dataclass defined and what fields does it have?", "files": ["tasklite/models.py"]}
+{"question": "How do I mark a task as complete from the command line?", "files": ["tasklite/cli.py", "tasklite/manager.py"]}
+{"question": "What format are due dates stored in and how are they validated?", "files": ["tasklite/models.py", "tasklite/manager.py", "tasklite/utils.py"]}
+{"question": "How does listing overdue tasks work?", "files": ["tasklite/manager.py", "tasklite/models.py"]}
+{"question": "How does the CLI delete a task?", "files": ["tasklite/cli.py", "tasklite/manager.py"]}
+{"question": "How are tasks written without leaving a half-written JSON file?", "files": ["tasklite/storage.py"]}
+{"question": "What does the add command do with tags?", "files": ["tasklite/cli.py", "tasklite/manager.py"]}

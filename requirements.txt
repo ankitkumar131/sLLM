@@ -1,0 +1,7 @@
+# Core runtime (RAG + inference). Installs the project in editable mode.
+-e .
+
+# Optional: fine-tuning toolchain (torch CPU is pulled by sentence-transformers).
+# -e .[train]
+# Optional: from-scratch track (torch only).
+# -e .[scratch]
