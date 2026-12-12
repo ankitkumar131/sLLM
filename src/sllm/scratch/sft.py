@@ -14,12 +14,12 @@ from sllm.finetune.build_dataset import normalize_record
 from sllm.scratch.model import GPT, generate, load_checkpoint, save_checkpoint
 from sllm.scratch.output import safe_text
 from sllm.scratch.prompting import build_inference_prompt
-from sllm.scratch.tokenizer import CharTokenizer
+from sllm.scratch.tokenizer import ScratchTokenizer
 from sllm.scratch.train import learning_rate_at
 
 
 def encode_example(
-    messages: list[dict], tokenizer: CharTokenizer, max_len: int
+    messages: list[dict], tokenizer: ScratchTokenizer, max_len: int
 ) -> tuple[list[int], list[int]] | None:
     ids: list[int] = []
     labels: list[int] = []
@@ -77,9 +77,11 @@ def _collate(
         pad = width - len(ids)
         inputs.append(ids + [pad_id] * pad)
         labels.append(label + [-100] * pad)
+    # GPT.forward compares each logit with the target at that position. As
+    # in pretraining, predict the next token, not the token already visible.
     return (
-        torch.tensor(inputs, dtype=torch.long),
-        torch.tensor(labels, dtype=torch.long),
+        torch.tensor(inputs, dtype=torch.long)[:, :-1],
+        torch.tensor(labels, dtype=torch.long)[:, 1:],
     )
 
 
@@ -153,6 +155,7 @@ def sft_scratch(
     device_obj = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
     model, tokenizer, payload = load_checkpoint(base_model, device=device_obj)
+    del payload  # Do not retain the pretraining optimizer or a second state dict.
     max_len = min(max_len, model.config.block_size)
 
     rows = _load_chat_rows(Path(train_file))

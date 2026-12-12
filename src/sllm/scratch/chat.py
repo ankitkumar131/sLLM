@@ -60,7 +60,8 @@ class ScratchChat:
                 "  sllm scratch train"
             )
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.model, self.tokenizer, self.payload = load_checkpoint(path, device=device)
+        self.model, self.tokenizer, payload = load_checkpoint(path, device=device)
+        self.stage = payload.get("stage", "?")
         self.device = device
         self.system = DEFAULT_SYSTEM
 
@@ -100,21 +101,16 @@ class ScratchChat:
                 f"{context}\n"
                 f"Question: {question}"
             )
-        prompt = build_inference_prompt(self.system, user)
-        limit = self.model.config.block_size
-        if len(prompt) > limit:
-            prompt = prompt[-limit:]
-        return prompt
+        return build_inference_prompt(self.system, user)
 
     def stream(self, question: str) -> Iterator[str]:
         prompt = self._prompt(question)
-        ids = self.tokenizer.encode(prompt)
+        ids = self.tokenizer.encode(prompt)[-self.model.config.block_size :]
         generator_device = self.device
         torch_generator = torch.Generator(device=generator_device)
         torch_generator.manual_seed(self.seed)
         idx = torch.tensor([ids], dtype=torch.long, device=self.device)
-        produced = 0
-        for token in generate(
+        tokens = generate(
             self.model,
             idx,
             max_new_tokens=self.max_new_tokens,
@@ -123,13 +119,8 @@ class ScratchChat:
             top_p=self.top_p,
             eot_id=self.tokenizer.eot_id,
             generator=torch_generator,
-        ):
-            if token == self.tokenizer.eot_id:
-                break
-            text = self.tokenizer.decode([token])
-            if text:
-                produced += 1
-                yield text
+        )
+        yield from self.tokenizer.decode_stream(tokens)
 
     def ask(self, question: str) -> str:
         pieces = []
@@ -151,7 +142,7 @@ class ScratchChat:
                 "  /rag on|off       toggle retrieval\n"
                 "  /temp <float>     sampling temperature\n"
                 "  /topk <int>       top-k sampling\n"
-                "  /max <int>        max new characters\n"
+                "  /max <int>        max new tokens\n"
                 "  /sources          sources used for the last answer\n"
                 "  /model <path>     load another scratch checkpoint\n"
                 "  /stats            collection statistics\n"
@@ -264,7 +255,7 @@ def run_chat(
         console.print(f"[red]{escape(str(exc))}[/red]")
         return 1
 
-    stage = session.payload.get("stage", "?")
+    stage = session.stage
     console.print(
         "[bold]sLLM own model[/bold] [green](trained from scratch)[/green]  "
         f"checkpoint=[cyan]{path}[/cyan]"

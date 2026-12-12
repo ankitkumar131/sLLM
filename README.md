@@ -1,5 +1,11 @@
 # sLLM — a local small-LLM coding assistant
 
+**Training for frontend completion without pretrained weights?** Start with the
+[Latitude CPU runbook](docs/FRONTEND_SCRATCH.md) instead of the general quickstart.
+It includes a local CPU benchmark, a tiny HTML overfit test, a pre-split byte-BPE
+pipeline and a 5.85M-parameter training budget. Frontend evaluation and A2A
+serving are proposed release steps, not claims of a trained assistant.
+
 A complete, self-contained project for running a coding assistant on **your**
 laptop, with four working pipelines:
 
@@ -173,7 +179,8 @@ Use `--force` to re-embed everything (required if you change `embed_model`).
 | `merge` | Merge adapter into base weights |
 | `export-gguf --llama-cpp PATH [--register]` | GGUF conversion + Ollama import |
 | `eval [--generation]` | Retrieval metrics and answer samples |
-| `scratch prepare --path P [--hf-dataset D]` | Build tokenizer + token bins |
+| `scratch prepare --path P [--hf-dataset D]` | Build character tokenizer + token bins |
+| `scratch prepare-frontend --train-dir A --val-dir B` | Fit byte BPE on pre-split local frontend code; stream deduplicated bins to `data/scratch/frontend` |
 | `scratch train [--profile small] [--max-steps N]` | Pretrain from random weights |
 | `scratch sft --base models\scratch-base.pt` | Own SFT loop on chat JSONL |
 | `scratch chat [--model P] [--collection C]` | Chat with your own checkpoint |
@@ -291,8 +298,8 @@ Own the tokenizer, weights, training loop, SFT loop, and inference:
 
 What is owned:
 
-- **Tokenizer** — character-level, vocabulary built from your corpus, with EOT
-  and UNK special tokens. No tokenizer library.
+- **Tokenizer** — default character vocabulary with EOT/UNK, or opt-in
+  byte-level BPE trained locally from your code using `tokenizers`.
 - **Model** — decoder-only GPT: learned positions, pre-norm blocks, fused QKV,
   causal scaled dot-product attention, GELU MLP, tied embeddings
   (`src/sllm/scratch/model.py`).
@@ -343,8 +350,9 @@ D:\sLLM
 │  │  └─ retriever.py           # MMR, context, prompt assembly
 │  ├─ chat\chat.py              # Ollama session, streaming, commands
 │  ├─ scratch\
-│  │  ├─ tokenizer.py           # character-level tokenizer
+│  │  ├─ tokenizer.py           # character and byte-BPE tokenizers
 │  │  ├─ data.py                # corpus walk, splits, token bins
+│  │  ├─ frontend.py            # disk-backed frontend corpus preparation
 │  │  ├─ model.py               # GPT + sampling + checkpointing
 │  │  ├─ train.py               # pretraining loop
 │  │  ├─ sft.py                 # instruction tuning (masked loss)
@@ -369,6 +377,7 @@ D:\sLLM
 └─ docs\
    ├─ RAG_PIPELINE.md
    ├─ FINETUNE_PIPELINE.md
+   ├─ FRONTEND_SCRATCH.md
    └─ SCRATCH_MODEL.md
 ```
 

@@ -20,7 +20,8 @@ def generate_text(
     device: str | None = None,
 ) -> str:
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    model, tokenizer, _ = load_checkpoint(model_path, device=device)
+    model, tokenizer, payload = load_checkpoint(model_path, device=device)
+    del payload  # Optimizer state and duplicate weight tensors are not needed for inference.
     ids = tokenizer.encode(prompt)
     limit = model.config.block_size
     if len(ids) > limit:

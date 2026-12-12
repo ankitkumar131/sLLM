@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from sllm.scratch.tokenizer import CharTokenizer
+from sllm.scratch.tokenizer import ScratchTokenizer, tokenizer_from_dict
 
 
 @dataclass
@@ -229,7 +229,7 @@ def generate(
 def save_checkpoint(
     path: str | Path,
     model: GPT,
-    tokenizer: CharTokenizer,
+    tokenizer: ScratchTokenizer,
     step: int,
     val_loss: float | None = None,
     stage: str = "pretrain",
@@ -253,7 +253,7 @@ def save_checkpoint(
 
 def load_checkpoint(
     path: str | Path, device: str | torch.device = "cpu"
-) -> tuple[GPT, CharTokenizer, dict]:
+) -> tuple[GPT, ScratchTokenizer, dict]:
     payload = torch.load(path, map_location="cpu", weights_only=False)
     if payload.get("format") != "sllm-scratch-v1":
         raise ValueError(f"Not a scratch-model checkpoint: {path}")
@@ -262,7 +262,7 @@ def load_checkpoint(
     model.load_state_dict(payload["model_state"])
     model.to(device)
     model.eval()
-    tokenizer = CharTokenizer.from_dict(payload["tokenizer"])
+    tokenizer = tokenizer_from_dict(payload["tokenizer"])
     return model, tokenizer, payload
 
 

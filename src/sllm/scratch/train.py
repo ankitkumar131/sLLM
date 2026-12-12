@@ -20,7 +20,7 @@ from sllm.scratch.model import (
     save_checkpoint,
 )
 from sllm.scratch.output import safe_text
-from sllm.scratch.tokenizer import CharTokenizer
+from sllm.scratch.tokenizer import load_tokenizer
 
 
 def get_batch(
@@ -47,6 +47,32 @@ def get_batch(
         ]
     )
     return x.to(device), y.to(device)
+
+
+def train_step(
+    model: GPT,
+    optimizer: torch.optim.Optimizer,
+    train_data: np.ndarray,
+    batch_size: int,
+    grad_accum: int,
+    grad_clip: float,
+    device: torch.device,
+) -> float:
+    """One full optimizer step, also used by the CPU calibration script."""
+    optimizer.zero_grad(set_to_none=True)
+    step_loss = 0.0
+    for _ in range(grad_accum):
+        x, y = get_batch(train_data, model.config.block_size, batch_size, device)
+        _, loss = model(x, y)
+        if loss is None:
+            raise RuntimeError("Model did not return a loss")
+        (loss / grad_accum).backward()
+        step_loss += float(loss.detach()) / grad_accum
+
+    if grad_clip > 0:
+        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+    optimizer.step()
+    return step_loss
 
 
 def learning_rate_at(
@@ -123,19 +149,15 @@ def train_scratch(
 ) -> dict:
     data_path = Path(data_dir)
     meta = json.loads((data_path / "meta.json").read_text(encoding="utf-8"))
-    corpus_tokenizer = CharTokenizer.load(
+    corpus_tokenizer = load_tokenizer(
         data_path / meta.get("tokenizer_file", "tokenizer.json")
     )
     tokenizer = corpus_tokenizer
     train_data = np.memmap(data_path / "train.bin", dtype=np.uint16, mode="r")
     val_path = data_path / "val.bin"
-    val_data = (
-        np.memmap(val_path, dtype=np.uint16, mode="r")
-        if val_path.exists() and val_path.stat().st_size > 0
-        else train_data
-    )
-    if len(train_data) <= block_size + 1:
-        raise ValueError("Training corpus is too small for this block_size.")
+    if not val_path.exists() or not val_path.stat().st_size:
+        raise ValueError("Missing val.bin: provide held-out validation data, not training data")
+    val_data = np.memmap(val_path, dtype=np.uint16, mode="r")
 
     torch.set_num_threads(max(1, min(threads, os.cpu_count() or 1)))
     torch.manual_seed(seed)
@@ -167,6 +189,8 @@ def train_scratch(
         model = GPT(config).to(device_obj)
         start_step = 0
 
+    if min(len(train_data), len(val_data)) <= config.block_size:
+        raise ValueError(f"Both splits need more than {config.block_size} tokens")
     if config.vocab_size != tokenizer.vocab_size:
         raise ValueError(
             f"Checkpoint vocab {config.vocab_size} does not match corpus "
@@ -184,6 +208,8 @@ def train_scratch(
         if max_steps > 0
         else max(1, int(steps_per_epoch * epochs))
     )
+    if start_step >= total_steps:
+        raise ValueError("Resume requires a total step target larger than the checkpoint step")
     warmup_steps = min(warmup_steps, max(1, total_steps // 10))
     optimizer = model.configure_optimizers(
         weight_decay=weight_decay,
@@ -191,16 +217,26 @@ def train_scratch(
         device_type=device_obj.type,
     )
     best_val = float("inf")
-
+    previous_tokens = 0
     if resume:
-        try:
-            payload = torch.load(resume, map_location="cpu", weights_only=False)
-            optimizer_state = payload.get("extra", {}).get("optimizer")
-            if optimizer_state:
-                optimizer.load_state_dict(optimizer_state)
-            best_val = payload.get("val_loss") or best_val
-        except Exception:
-            pass
+        extra = payload.get("extra", {})
+        if "optimizer" in extra:
+            optimizer.load_state_dict(extra["optimizer"])
+        if "cpu_rng" in extra:
+            torch.set_rng_state(extra["cpu_rng"])
+        if payload.get("val_loss") is not None:
+            best_val = payload["val_loss"]
+        previous_tokens = extra.get("tokens_seen", start_step * tokens_per_step)
+        del payload, extra  # Release duplicate weights before the first batch.
+
+    tokens_seen = previous_tokens
+
+    def training_state() -> dict:
+        return {
+            "optimizer": optimizer.state_dict(),
+            "tokens_seen": tokens_seen,
+            "cpu_rng": torch.get_rng_state(),
+        }
 
     print(
         f"Model: {model.num_parameters():,} params "
@@ -215,7 +251,7 @@ def train_scratch(
     )
 
     log_path = Path(out_path).with_suffix(".log.jsonl")
-    started = time.time()
+    started = time.perf_counter()
     model.train()
     running_loss = 0.0
     running_count = 0
@@ -227,28 +263,19 @@ def train_scratch(
         for group in optimizer.param_groups:
             group["lr"] = current_lr
 
-        optimizer.zero_grad(set_to_none=True)
-        step_loss = 0.0
-        for _ in range(grad_accum):
-            x, y = get_batch(train_data, config.block_size, batch_size, device_obj)
-            _, loss = model(x, y)
-            if loss is None:
-                raise RuntimeError("Model did not return a loss")
-            (loss / grad_accum).backward()
-            step_loss += float(loss.detach()) / grad_accum
-
-        if grad_clip > 0:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
-        optimizer.step()
+        step_loss = train_step(
+            model, optimizer, train_data, batch_size, grad_accum, grad_clip, device_obj
+        )
         completed = step + 1
         running_loss += step_loss
         running_count += 1
-        tokens_seen = completed * tokens_per_step
-        elapsed = time.time() - started
+        session_tokens = (completed - start_step) * tokens_per_step
+        tokens_seen = previous_tokens + session_tokens
+        elapsed = time.perf_counter() - started
+        rate = session_tokens / max(elapsed, 1e-9)
 
         if completed % log_interval == 0:
             average = running_loss / max(1, running_count)
-            rate = tokens_seen / max(elapsed, 1e-9)
             remaining = max(0, total_steps - completed) * tokens_per_step
             eta = remaining / max(rate, 1e-9)
             print(
@@ -280,7 +307,7 @@ def train_scratch(
                     "val_loss": val_loss,
                     "lr": current_lr,
                     "tokens_seen": tokens_seen,
-                    "tokens_per_second": round(tokens_seen / max(elapsed, 1e-9)),
+                    "tokens_per_second": round(rate),
                 },
             )
             if val_loss < best_val:
@@ -292,7 +319,7 @@ def train_scratch(
                     completed,
                     val_loss,
                     stage="pretrain",
-                    extra={"optimizer": optimizer.state_dict()},
+                    extra=training_state(),
                 )
 
         if completed % save_interval == 0 and completed != total_steps:
@@ -301,9 +328,9 @@ def train_scratch(
                 model,
                 tokenizer,
                 completed,
-                None,
+                best_val if best_val != float("inf") else None,
                 stage="pretrain",
-                extra={"optimizer": optimizer.state_dict()},
+                extra=training_state(),
             )
 
         if sample_every and completed % sample_every == 0:
@@ -331,16 +358,16 @@ def train_scratch(
         total_steps,
         best_val if best_val != float("inf") else None,
         stage="pretrain",
-        extra={"optimizer": optimizer.state_dict()},
+        extra=training_state(),
     )
-    elapsed = time.time() - started
+    elapsed = time.perf_counter() - started
     result = {
         "model": str(final_path),
         "params": model.num_parameters(),
         "steps": total_steps,
         "best_val_loss": None if best_val == float("inf") else best_val,
         "elapsed_seconds": round(elapsed),
-        "tokens": int(len(train_data) * epochs),
+        "tokens": tokens_seen,
         "device": device_obj.type,
     }
     print(

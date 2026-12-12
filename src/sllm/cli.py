@@ -175,6 +175,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--seed", type=int, default=1337)
     sp.set_defaults(func=cmd_scratch_prepare)
 
+    sf = scratch_sub.add_parser(
+        "prepare-frontend", help="Train byte BPE on approved, pre-split local frontend code"
+    )
+    _add_common(sf, suppress=True)
+    sf.add_argument("--train-dir", required=True, help="Training repositories")
+    sf.add_argument("--val-dir", required=True, help="Separate validation repositories")
+    sf.add_argument("--out", default="data/scratch/frontend")
+    sf.add_argument("--vocab-size", type=int, default=4096)
+    sf.set_defaults(func=cmd_scratch_prepare_frontend)
+
     st = scratch_sub.add_parser("train", help="Pretrain from random weights")
     _add_common(st, suppress=True)
     st.add_argument("--data-dir", default=None)
@@ -639,6 +649,20 @@ def cmd_scratch_prepare(cfg: dict, args) -> int:
     print(f"  sllm scratch train --data-dir {out_dir}")
     print(f"  sllm scratch sft --base models/scratch-base.pt")
     print("  sllm scratch chat")
+    return 0
+
+
+def cmd_scratch_prepare_frontend(cfg: dict, args) -> int:
+    from sllm.scratch.frontend import prepare_frontend
+
+    out = resolve_path(cfg, args.out)
+    meta = prepare_frontend(args.train_dir, args.val_dir, out, args.vocab_size)
+    print(
+        f"Byte BPE: {meta['vocab_size']:,} tokens | "
+        f"train: {meta['train_tokens']:,} | val: {meta['val_tokens']:,} | "
+        f"duplicates removed: {meta['duplicates_removed']:,}"
+    )
+    print(f"Corpus: {out}")
     return 0
 
 

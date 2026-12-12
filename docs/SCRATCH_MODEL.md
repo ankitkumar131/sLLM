@@ -1,8 +1,14 @@
 # From-scratch model track
 
+For a CPU-only **frontend** experiment with no pretrained components, follow
+[the dedicated runbook](FRONTEND_SCRATCH.md). It covers `scratch prepare-frontend`,
+a from-zero byte-BPE vocabulary, laptop calibration, training budgets, evaluation
+and an A2A design. The examples and token rates below describe the default
+**character** path, not BPE throughput.
+
 This track owns the model end to end:
 
-- tokenizer trained on your corpus (character-level, implemented here)
+- tokenizer trained on your corpus (character-level by default or byte BPE for frontend)
 - transformer implementation (attention, blocks, loss, sampling) in
   `src/sllm/scratch/model.py`
 - pretraining loop and optimizer schedule
@@ -93,8 +99,8 @@ and content; many code datasets are filtered subsets of public repositories:
 
 `prepare`:
 
-- walks local roots or streams HF rows, filters by extension, skips binaries and
-  huge files, caps total characters (`--max-mb`),
+- walks local roots or streams HF rows, filters local files by extension, skips
+  binaries and huge files, buffers the selected texts up to `--max-mb` of UTF-8 input,
 - holds out `--val-fraction` of files for validation,
 - builds a sorted character vocabulary from the training split plus two special
   tokens (`<|endoftext|>`, `<|unk|>`),
@@ -187,7 +193,8 @@ Write a function that ...
 
 Only assistant content and the end token contribute to the loss; headers and
 user text are masked with `-100`. This is the same idea as the HF LoRA pipeline,
-implemented directly. `--max-len` is capped by the checkpoint's block size.
+implemented directly. Both training and evaluation shift the masked targets one
+token ahead of the inputs. `--max-len` is capped by the checkpoint's block size.
 Examples longer than that keep the assistant answer and trim the prompt from the
 left, which matches how chat trims over-long prompts at inference.
 
@@ -262,9 +269,9 @@ a 1.5B model is ~24 GB before activations. This is why the default is small.
 1. Upgrade RAM to 16–32 GB; train `medium` at block 384.
 2. Move `train`/`sft` to a CUDA machine (the code selects CUDA automatically);
    add bf16 autocast and a 50–100M model.
-3. Add a real BPE tokenizer (byte-level, trained on the corpus) to cut sequence
-   length ~3×. The model code does not change; only token ids and vocab size do.
-4. Use a larger corpus with deduplication and license filtering.
+3. Measure the optional byte-BPE tokenizer on your domain. Start a new run if
+   changing vocabularies; token IDs from different tokenizers aren't compatible.
+4. Use a larger reviewed corpus with near-duplicate and license filtering.
 5. Add evaluation beyond loss: syntax validity, unit tests for generated
    functions, retrieval-grounded QA.
 

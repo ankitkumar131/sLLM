@@ -20,6 +20,8 @@ dependencies = [
 [project.optional-dependencies]
 scratch = [
     "torch>=2.6",
+    "tokenizers>=0.22.2",
+    "psutil>=5.9; sys_platform == 'win32'",
 ]
 train = [
     "transformers>=4.45",

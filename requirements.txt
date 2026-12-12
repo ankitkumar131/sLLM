@@ -3,5 +3,5 @@
 
 # Optional: fine-tuning toolchain (torch CPU is pulled by sentence-transformers).
 # -e .[train]
-# Optional: from-scratch track (torch only).
+# Optional: from-scratch track (torch, byte BPE, Windows benchmark support).
 # -e .[scratch]

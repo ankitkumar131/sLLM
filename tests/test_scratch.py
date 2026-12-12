@@ -25,7 +25,7 @@ from sllm.scratch.model import (
     save_checkpoint,
 )
 from sllm.scratch.prompting import build_inference_prompt
-from sllm.scratch.sft import encode_example
+from sllm.scratch.sft import _collate, encode_example
 from sllm.scratch.output import safe_text
 from sllm.scratch.tokenizer import CharTokenizer
 
@@ -93,6 +93,14 @@ def test_sft_masking() -> None:
     assert all(label == -100 for label in labels[:prompt_len])
     assert any(label != -100 for label in labels[prompt_len:])
     assert labels[-1] == tokenizer.eot_id
+    # The last header logit predicts the first answer token. Keep the EOT
+    # target for each complete example but never train on padding.
+    x, y = _collate([(ids, labels), (ids[:-1], labels[:-1])], tokenizer.eot_id)
+    answer_at = next(i for i, label in enumerate(labels) if label != -100)
+    assert x[0].tolist() == ids[:-1]
+    assert y[0].tolist() == labels[1:]
+    assert y[0, answer_at - 1] == tokenizer.stoi["a"]
+    assert y[0, -1] == tokenizer.eot_id and y[1, -1] == -100
 
     prompt_text = build_inference_prompt("sys", "question")
     assert prompt_text.endswith("### Assistant\n")
